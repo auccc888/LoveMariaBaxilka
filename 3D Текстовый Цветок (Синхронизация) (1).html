@@ -1,0 +1,1124 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>для тебя:</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Полностью чёрный фон без прокрутки и выделения текста */
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+        html, body {
+            width: 100%;
+            height: 100%;
+            background-color: #000000;
+            overflow: hidden;
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+            color: #ffffff;
+            user-select: none;
+            -webkit-user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        /* Полноэкранный адаптивный холст */
+        #bloomCanvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+
+        /* Мягко мигающий курсор в заголовке */
+        @keyframes blink {
+            0%, 49% { opacity: 1; }
+            50%, 100% { opacity: 0; }
+        }
+        .cursor-blink {
+            display: inline-block;
+            animation: blink 1.1s infinite;
+            color: #ff9ec7;
+        }
+
+        /* Едва заметная кнопка шестерёнки в правом нижнем углу */
+        #gearBtn {
+            opacity: 0.22;
+            transition: opacity 0.25s ease, transform 0.25s ease;
+        }
+        #gearBtn:hover, #gearBtn:active {
+            opacity: 0.92;
+            transform: rotate(30deg);
+        }
+        #gearBtn.hidden-for-record {
+            opacity: 0 !important;
+            pointer-events: none;
+        }
+
+        /* Модальное окно админ-панели */
+        #adminModal {
+            display: none;
+        }
+        #adminModal.open {
+            display: flex;
+        }
+
+        /* Компактный скроллбар внутри админки на маленьких экранах */
+        .admin-scroll::-webkit-scrollbar {
+            width: 4px;
+        }
+        .admin-scroll::-webkit-scrollbar-thumb {
+            background: rgba(255, 105, 180, 0.35);
+            border-radius: 4px;
+        }
+
+        /* Стилизация ползунков */
+        input[type="range"].neon-range {
+            -webkit-appearance: none;
+            appearance: none;
+            height: 4px;
+            border-radius: 999px;
+            background: #27272a;
+            outline: none;
+        }
+        input[type="range"].neon-range::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 15px;
+            height: 15px;
+            border-radius: 50%;
+            background: #ff5ca1;
+            border: 2px solid #ffffff;
+            cursor: pointer;
+        }
+    </style>
+</head>
+<body class="bg-black text-white relative">
+
+    <!-- Статичный моноширинный заголовок сверху (двойной тап открывает админку или возвращает ⚙) -->
+    <header class="fixed top-9 sm:top-12 left-0 w-full flex justify-center items-center z-10 px-4 pointer-events-none">
+        <h1 id="headerTrigger" class="pointer-events-auto cursor-default text-lg sm:text-xl md:text-2xl tracking-[0.22em] font-mono text-white/95 px-3 py-1">
+            <span id="headerText">для тебя:</span><span id="cursorEl" class="cursor-blink ml-1">|</span>
+        </h1>
+    </header>
+
+    <!-- Основной Canvas с 2D screen-space ASCII-сеткой и Float32Array Z-буфером -->
+    <canvas id="bloomCanvas"></canvas>
+
+    <!-- Скрытная кнопка шестерёнки (только для владельца) -->
+    <button id="gearBtn" type="button" aria-label="Настройки"
+        class="fixed bottom-5 right-5 z-20 w-9 h-9 rounded-full flex items-center justify-center text-zinc-300 bg-zinc-900/50 border border-zinc-700/40 text-base cursor-pointer">
+        ⚙
+    </button>
+
+    <!-- Скрытая админ-панель (открывается по ⚙, двойному тапу по заголовку, Shift+A или ?admin=1) -->
+    <div id="adminModal" class="fixed inset-0 z-50 items-center justify-center bg-black/75 backdrop-blur-sm px-3 py-4">
+        <div class="w-full max-w-sm rounded-2xl bg-zinc-950 border border-pink-500/25 shadow-[0_14px_48px_rgba(0,0,0,0.95)] p-4 sm:p-5 flex flex-col gap-3.5 max-h-[90vh]">
+            <!-- Шапка админки -->
+            <div class="flex items-center justify-between border-b border-zinc-800/80 pb-2.5 shrink-0">
+                <span class="text-xs uppercase tracking-widest text-pink-300 font-semibold">Админ-панель</span>
+                <button id="closeAdminBtn" type="button" aria-label="Закрыть"
+                    class="text-xl leading-none text-zinc-400 hover:text-white px-2 py-0.5 rounded-lg hover:bg-zinc-900 transition-colors cursor-pointer">
+                    ×
+                </button>
+            </div>
+
+            <!-- Прокручиваемая область настроек -->
+            <div class="admin-scroll overflow-y-auto pr-1 flex flex-col gap-3.5">
+                <!-- Выбор любой формы -->
+                <div class="flex flex-col gap-1.5">
+                    <span class="text-[11px] uppercase tracking-wider text-zinc-400">Форма</span>
+                    <div id="shapeGrid" class="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                        <button type="button" data-shape="rose" class="shape-btn py-2 px-2 rounded-xl text-xs font-medium border transition-all cursor-pointer">Роза</button>
+                        <button type="button" data-shape="peony" class="shape-btn py-2 px-2 rounded-xl text-xs font-medium border transition-all cursor-pointer">Пион</button>
+                        <button type="button" data-shape="tulip" class="shape-btn py-2 px-2 rounded-xl text-xs font-medium border transition-all cursor-pointer">Тюльпан</button>
+                        <button type="button" data-shape="lotus" class="shape-btn py-2 px-2 rounded-xl text-xs font-medium border transition-all cursor-pointer">Лотос</button>
+                        <button type="button" data-shape="heart" class="shape-btn py-2 px-2 rounded-xl text-xs font-medium border transition-all cursor-pointer">Сердце</button>
+                        <button type="button" data-shape="sphere" class="shape-btn py-2 px-2 rounded-xl text-xs font-medium border transition-all cursor-pointer">Сфера</button>
+                        <button type="button" data-shape="star" class="shape-btn py-2 px-2 rounded-xl text-xs font-medium border transition-all cursor-pointer col-span-2 sm:col-span-3">Звезда</button>
+                    </div>
+                </div>
+
+                <!-- Цветовая тема -->
+                <div class="flex flex-col gap-1.5">
+                    <span class="text-[11px] uppercase tracking-wider text-zinc-400">Цветовая тема</span>
+                    <div id="themeGrid" class="grid grid-cols-2 gap-1.5">
+                        <button type="button" data-theme="neonPink" class="theme-btn py-1.5 px-2 rounded-xl text-[11px] font-medium border transition-all cursor-pointer">Розовый неон</button>
+                        <button type="button" data-theme="redRose" class="theme-btn py-1.5 px-2 rounded-xl text-[11px] font-medium border transition-all cursor-pointer">Красная роза</button>
+                        <button type="button" data-theme="silver" class="theme-btn py-1.5 px-2 rounded-xl text-[11px] font-medium border transition-all cursor-pointer">Белый / Серебро</button>
+                        <button type="button" data-theme="iceBlue" class="theme-btn py-1.5 px-2 rounded-xl text-[11px] font-medium border transition-all cursor-pointer">Голубой лёд</button>
+                        <button type="button" data-theme="gold" class="theme-btn py-1.5 px-2 rounded-xl text-[11px] font-medium border transition-all cursor-pointer col-span-2">Золотой</button>
+                    </div>
+                </div>
+
+                <!-- Поля ввода текста -->
+                <div class="grid grid-cols-1 gap-2.5">
+                    <div class="flex flex-col gap-1">
+                        <label for="wordInput" class="text-[11px] uppercase tracking-wider text-zinc-400">Слово внутри формы</label>
+                        <input id="wordInput" type="text" value="длятебя" maxlength="28"
+                            class="w-full px-3 py-2 rounded-xl bg-black border border-zinc-800 focus:border-pink-500/60 focus:outline-none text-sm text-pink-100 placeholder-zinc-600 transition-colors"
+                            placeholder="длятебя">
+                    </div>
+
+                    <div class="flex flex-col gap-1">
+                        <label for="titleInput" class="text-[11px] uppercase tracking-wider text-zinc-400">Надпись сверху</label>
+                        <input id="titleInput" type="text" value="для тебя:" maxlength="36"
+                            class="w-full px-3 py-2 rounded-xl bg-black border border-zinc-800 focus:border-pink-500/60 focus:outline-none text-sm text-white placeholder-zinc-600 transition-colors"
+                            placeholder="для тебя:">
+                    </div>
+                </div>
+
+                <!-- Ползунки: скорость вращения, масштаб, прогресс анимации -->
+                <div class="flex flex-col gap-3 pt-1">
+                    <div class="flex flex-col gap-1">
+                        <div class="flex justify-between text-[11px] text-zinc-400">
+                            <span>Скорость вращения</span>
+                            <span id="speedVal" class="text-zinc-200 font-mono">1.0x</span>
+                        </div>
+                        <input id="speedSlider" type="range" min="0" max="2.5" step="0.1" value="1.0" class="neon-range w-full">
+                    </div>
+
+                    <div class="flex flex-col gap-1">
+                        <div class="flex justify-between text-[11px] text-zinc-400">
+                            <span>Размер / масштаб</span>
+                            <span id="scaleVal" class="text-zinc-200 font-mono">1.0x</span>
+                        </div>
+                        <input id="scaleSlider" type="range" min="0.65" max="1.45" step="0.05" value="1.0" class="neon-range w-full">
+                    </div>
+
+                    <div class="flex flex-col gap-1">
+                        <div class="flex justify-between items-center text-[11px] text-zinc-400">
+                            <span>Прогресс (0–14 с)</span>
+                            <label class="flex items-center gap-1.5 text-zinc-300 cursor-pointer">
+                                <input id="autoPlayToggle" type="checkbox" checked class="w-3.5 h-3.5 accent-pink-500 rounded cursor-pointer">
+                                <span>Авто</span>
+                            </label>
+                        </div>
+                        <input id="timeSlider" type="range" min="0" max="13.9" step="0.1" value="0" class="neon-range w-full">
+                    </div>
+                </div>
+
+                <!-- Действия -->
+                <div class="flex flex-col gap-2 pt-1.5 shrink-0">
+                    <!-- Индикатор синхронизации для всех -->
+                    <div id="syncStatusBar" class="flex items-center justify-between px-3 py-1.5 rounded-xl bg-black/80 border border-zinc-800/80 text-[11px]">
+                        <span id="syncStatusDot" class="flex items-center gap-1.5 text-zinc-400">
+                            <span class="w-1.5 h-1.5 rounded-full bg-zinc-500"></span>
+                            Подключение...
+                        </span>
+                        <span id="syncStatusHint" class="text-[10px] text-zinc-500">Live</span>
+                    </div>
+
+                    <button id="saveForAllBtn" type="button"
+                        class="w-full py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 active:scale-[0.98] text-xs font-medium tracking-wider text-white border border-emerald-400/30 transition-all cursor-pointer">
+                        Сохранить для всех
+                    </button>
+
+                    <button id="restartBtn" type="button"
+                        class="w-full py-2.5 rounded-xl bg-gradient-to-r from-pink-700 to-rose-600 hover:from-pink-600 hover:to-rose-500 active:scale-[0.98] text-xs font-medium tracking-wider text-white border border-pink-400/30 transition-all cursor-pointer">
+                        Перезапустить анимацию
+                    </button>
+                    <button id="hideGearBtn" type="button"
+                        class="w-full py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 active:scale-[0.98] text-xs text-zinc-300 border border-zinc-700/60 transition-all cursor-pointer">
+                        Скрыть шестерёнку
+                    </button>
+                    <p class="text-[10px] text-zinc-500 text-center leading-snug">
+                        Вернуть панель: двойной тап по надписи сверху, Shift+A или ?admin=1
+                    </p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        (function () {
+            'use strict';
+
+            // ===== DOM ЭЛЕМЕНТЫ =====
+            const canvas = document.getElementById('bloomCanvas');
+            const ctx = canvas.getContext('2d', { alpha: false });
+
+            const headerTrigger = document.getElementById('headerTrigger');
+            const headerTextEl = document.getElementById('headerText');
+            const cursorEl = document.getElementById('cursorEl');
+            const gearBtn = document.getElementById('gearBtn');
+            const adminModal = document.getElementById('adminModal');
+            const closeAdminBtn = document.getElementById('closeAdminBtn');
+
+            const shapeBtns = Array.from(document.querySelectorAll('.shape-btn'));
+            const themeBtns = Array.from(document.querySelectorAll('.theme-btn'));
+
+            const wordInput = document.getElementById('wordInput');
+            const titleInput = document.getElementById('titleInput');
+            const speedSlider = document.getElementById('speedSlider');
+            const speedVal = document.getElementById('speedVal');
+            const scaleSlider = document.getElementById('scaleSlider');
+            const scaleVal = document.getElementById('scaleVal');
+            const timeSlider = document.getElementById('timeSlider');
+            const autoPlayToggle = document.getElementById('autoPlayToggle');
+            const saveForAllBtn = document.getElementById('saveForAllBtn');
+            const syncStatusDot = document.getElementById('syncStatusDot');
+            const restartBtn = document.getElementById('restartBtn');
+            const hideGearBtn = document.getElementById('hideGearBtn');
+
+            // ===== FIREBASE ИНИЦИАЛИЗАЦИЯ (ПЕРСИСТЕНТНОСТЬ ДЛЯ ВСЕХ) =====
+            const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+            let db = null;
+            let auth = null;
+            let configDocRef = null;
+            let currentUser = null;
+            let isApplyingRemote = false;
+            let saveDebounceTimer = null;
+
+            function setSyncStatus(state, text) {
+                if (!syncStatusDot) return;
+                let dotClass = 'bg-zinc-500';
+                let textClass = 'text-zinc-400';
+                if (state === 'synced') {
+                    dotClass = 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)]';
+                    textClass = 'text-emerald-300';
+                } else if (state === 'saving') {
+                    dotClass = 'bg-amber-400 animate-pulse';
+                    textClass = 'text-amber-300';
+                } else if (state === 'error') {
+                    dotClass = 'bg-rose-500';
+                    textClass = 'text-rose-300';
+                }
+                syncStatusDot.className = `flex items-center gap-1.5 ${textClass}`;
+                syncStatusDot.innerHTML = `<span class="w-1.5 h-1.5 rounded-full ${dotClass}"></span>${text}`;
+            }
+
+            async function saveConfigToCloud(immediate = false) {
+                if (!db || !currentUser || !configDocRef || isApplyingRemote) return;
+                const doSave = async () => {
+                    setSyncStatus('saving', 'Сохранение...');
+                    try {
+                        await setDoc(configDocRef, {
+                            shape: currentShape,
+                            theme: currentTheme,
+                            word: word,
+                            headerTitle: headerTitle,
+                            rotSpeed: rotSpeed,
+                            userScale: userScale,
+                            autoPlay: autoPlay,
+                            manualTime: manualTime,
+                            updatedAt: Date.now()
+                        }, { merge: true });
+                        setSyncStatus('synced', 'Синхронизировано для всех');
+                    } catch (err) {
+                        console.error('Sync save error:', err);
+                        setSyncStatus('error', 'Ошибка сохранения');
+                    }
+                };
+
+                clearTimeout(saveDebounceTimer);
+                if (immediate) {
+                    await doSave();
+                } else {
+                    setSyncStatus('saving', 'Сохранение...');
+                    saveDebounceTimer = setTimeout(doSave, 220);
+                }
+            }
+
+            function applyRemoteConfig(data) {
+                if (!data) return;
+                isApplyingRemote = true;
+                try {
+                    const prevShape = currentShape;
+                    if (data.shape && (FLOWER_CONFIGS[data.shape] || ['heart', 'sphere', 'star'].includes(data.shape))) {
+                        currentShape = data.shape;
+                    }
+                    if (data.theme && THEMES[data.theme]) {
+                        currentTheme = data.theme;
+                        cursorEl.style.color = THEMES[currentTheme].cursor;
+                    }
+                    if (typeof data.word === 'string' && data.word.trim().length > 0) {
+                        word = data.word.trim().replace(/\s+/g, '');
+                        if (document.activeElement !== wordInput) wordInput.value = word;
+                    }
+                    if (typeof data.headerTitle === 'string' && data.headerTitle.trim().length > 0) {
+                        headerTitle = data.headerTitle.trim();
+                        headerTextEl.textContent = headerTitle;
+                        document.title = headerTitle;
+                        if (document.activeElement !== titleInput) titleInput.value = headerTitle;
+                    }
+                    if (typeof data.rotSpeed === 'number' && !Number.isNaN(data.rotSpeed)) {
+                        rotSpeed = clamp(data.rotSpeed, 0, 2.5);
+                        speedSlider.value = rotSpeed;
+                        speedVal.textContent = `${rotSpeed.toFixed(1)}x`;
+                    }
+                    if (typeof data.userScale === 'number' && !Number.isNaN(data.userScale)) {
+                        userScale = clamp(data.userScale, 0.65, 1.45);
+                        scaleSlider.value = userScale;
+                        scaleVal.textContent = `${userScale.toFixed(2)}x`;
+                    }
+                    if (typeof data.autoPlay === 'boolean') {
+                        autoPlay = data.autoPlay;
+                        autoPlayToggle.checked = autoPlay;
+                    }
+                    if (typeof data.manualTime === 'number' && !Number.isNaN(data.manualTime)) {
+                        manualTime = clamp(data.manualTime, 0, 13.9);
+                        if (!autoPlay) {
+                            timeSlider.value = manualTime.toFixed(1);
+                            if (manualTime < HOLD_END) isDissolving = false;
+                        }
+                    }
+
+                    syncAdminButtons();
+                    if (prevShape !== currentShape) {
+                        restartAnimation();
+                    }
+                } finally {
+                    isApplyingRemote = false;
+                }
+            }
+
+            async function initFirebaseSync() {
+                try {
+                    if (typeof __firebase_config === 'undefined') {
+                        setSyncStatus('error', 'Локальный режим');
+                        return;
+                    }
+                    const firebaseConfig = JSON.parse(__firebase_config);
+                    const app = initializeApp(firebaseConfig);
+                    db = getFirestore(app);
+                    auth = getAuth(app);
+
+                    if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                        const cred = await signInWithCustomToken(auth, __initial_auth_token);
+                        currentUser = cred.user;
+                    } else {
+                        const cred = await signInAnonymously(auth);
+                        currentUser = cred.user;
+                    }
+
+                    if (!currentUser) return;
+
+                    // Строгий путь публичных данных: /artifacts/{appId}/public/data/bloomConfig/active
+                    configDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'bloomConfig', 'active');
+
+                    onSnapshot(
+                        configDocRef,
+                        (snapshot) => {
+                            if (snapshot.exists()) {
+                                applyRemoteConfig(snapshot.data());
+                            }
+                            setSyncStatus('synced', 'Синхронизировано для всех');
+                        },
+                        (err) => {
+                            console.error('Snapshot listener error:', err);
+                            setSyncStatus('error', 'Нет связи');
+                        }
+                    );
+                } catch (err) {
+                    console.error('Firebase init error:', err);
+                    setSyncStatus('error', 'Локальный режим');
+                }
+            }
+
+            // ===== ЦВЕТОВЫЕ ТЕМЫ (от глубокой тени к яркому контуру/rim light) =====
+            const THEMES = {
+                neonPink: {
+                    name: 'Розовый неон',
+                    cursor: '#ff9ec7',
+                    stops: [
+                        [46, 0, 18],      // #2e0012 глубокий бордовый центр
+                        [107, 0, 44],     // #6b002c тёмный винный
+                        [255, 30, 122],   // #ff1e7a неоново-розовый
+                        [255, 158, 199],  // #ff9ec7 пастельно-розовый
+                        [255, 255, 255]   // #ffffff сияющий белый край
+                    ]
+                },
+                redRose: {
+                    name: 'Красная роза',
+                    cursor: '#ff8a8a',
+                    stops: [
+                        [38, 0, 6],
+                        [115, 0, 18],
+                        [225, 20, 42],
+                        [255, 118, 128],
+                        [255, 240, 240]
+                    ]
+                },
+                silver: {
+                    name: 'Белый / Серебро',
+                    cursor: '#e4e4e7',
+                    stops: [
+                        [24, 24, 28],
+                        [72, 72, 82],
+                        [148, 148, 165],
+                        [216, 216, 228],
+                        [255, 255, 255]
+                    ]
+                },
+                iceBlue: {
+                    name: 'Голубой лёд',
+                    cursor: '#7dd3fc',
+                    stops: [
+                        [4, 18, 42],
+                        [8, 60, 125],
+                        [14, 165, 233],
+                        [125, 211, 252],
+                        [245, 253, 255]
+                    ]
+                },
+                gold: {
+                    name: 'Золотой',
+                    cursor: '#fde047',
+                    stops: [
+                        [42, 22, 0],
+                        [122, 66, 0],
+                        [234, 158, 16],
+                        [253, 218, 92],
+                        [255, 252, 230]
+                    ]
+                }
+            };
+
+            // ===== КОНФИГУРАЦИЯ ЦВЕТОЧНЫХ ФОРМ (Пышные округлые лепестки без острых пик) =====
+            const FLOWER_CONFIGS = {
+                rose: {
+                    pitch: 0.66,
+                    scaleFactor: 0.45,
+                    layers: [
+                        { count: 5, offsetAngle: 0.0, radiusBase: 0.05, length: 0.50, maxWidth: 0.54, closedTilt: 0.24, openTilt: 0.52, curl: 0.30, cup: 0.24, yBase: 0.22 },
+                        { count: 7, offsetAngle: 0.45, radiusBase: 0.11, length: 0.68, maxWidth: 0.68, closedTilt: 0.36, openTilt: 0.84, curl: 0.42, cup: 0.26, yBase: 0.26 },
+                        { count: 9, offsetAngle: 0.21, radiusBase: 0.16, length: 0.82, maxWidth: 0.78, closedTilt: 0.46, openTilt: 1.14, curl: 0.54, cup: 0.26, yBase: 0.30 }
+                    ]
+                },
+                peony: {
+                    pitch: 0.72,
+                    scaleFactor: 0.46,
+                    layers: [
+                        { count: 6, offsetAngle: 0.0, radiusBase: 0.04, length: 0.46, maxWidth: 0.58, closedTilt: 0.22, openTilt: 0.46, curl: 0.22, cup: 0.28, yBase: 0.24 },
+                        { count: 8, offsetAngle: 0.39, radiusBase: 0.09, length: 0.60, maxWidth: 0.68, closedTilt: 0.32, openTilt: 0.72, curl: 0.30, cup: 0.28, yBase: 0.26 },
+                        { count: 10, offsetAngle: 0.16, radiusBase: 0.13, length: 0.74, maxWidth: 0.74, closedTilt: 0.42, openTilt: 0.96, curl: 0.38, cup: 0.26, yBase: 0.28 },
+                        { count: 12, offsetAngle: 0.29, radiusBase: 0.16, length: 0.86, maxWidth: 0.78, closedTilt: 0.50, openTilt: 1.18, curl: 0.46, cup: 0.24, yBase: 0.30 }
+                    ]
+                },
+                tulip: {
+                    pitch: 0.42,
+                    scaleFactor: 0.48,
+                    layers: [
+                        { count: 3, offsetAngle: 0.0, radiusBase: 0.09, length: 0.78, maxWidth: 0.66, closedTilt: 0.14, openTilt: 0.32, curl: 0.04, cup: 0.34, yBase: 0.36 },
+                        { count: 3, offsetAngle: Math.PI / 3, radiusBase: 0.13, length: 0.82, maxWidth: 0.70, closedTilt: 0.20, openTilt: 0.44, curl: 0.10, cup: 0.32, yBase: 0.38 }
+                    ]
+                },
+                lotus: {
+                    pitch: 0.56,
+                    scaleFactor: 0.44,
+                    layers: [
+                        { count: 6, offsetAngle: 0.0, radiusBase: 0.10, length: 0.56, maxWidth: 0.46, closedTilt: 0.28, openTilt: 0.78, curl: 0.18, cup: 0.20, yBase: 0.22 },
+                        { count: 8, offsetAngle: 0.39, radiusBase: 0.14, length: 0.74, maxWidth: 0.56, closedTilt: 0.42, openTilt: 1.08, curl: 0.24, cup: 0.18, yBase: 0.24 },
+                        { count: 10, offsetAngle: 0.20, radiusBase: 0.18, length: 0.90, maxWidth: 0.62, closedTilt: 0.54, openTilt: 1.32, curl: 0.28, cup: 0.16, yBase: 0.26 }
+                    ]
+                }
+            };
+
+            // ===== СОСТОЯНИЕ ПРИЛОЖЕНИЯ =====
+            const params = new URLSearchParams(window.location.search);
+            let word = (params.get('word') || 'длятебя').trim().replace(/\s+/g, '') || 'длятебя';
+            let headerTitle = (params.get('title') || 'для тебя:').trim() || 'для тебя:';
+            let currentShape = FLOWER_CONFIGS[params.get('shape')] || ['heart', 'sphere', 'star'].includes(params.get('shape'))
+                ? params.get('shape')
+                : 'rose';
+            let currentTheme = THEMES[params.get('theme')] ? params.get('theme') : 'neonPink';
+            let rotSpeed = 1.0;
+            let userScale = 1.0;
+            let autoPlay = true;
+            let manualTime = 0.0;
+
+            // Таймлайн 14 секунд
+            const CYCLE_DURATION = 14.0;
+            const BLOOM_END = 4.0;   // 0–4s: плавное раскрытие из бутона
+            const HOLD_END = 10.0;   // 4–10s: вращение и лёгкое дыхание
+            // 10–14s: распад на частицы-буквы
+
+            // Направленный свет сверху-спереди
+            const LIGHT = normalize({ x: -0.26, y: -0.68, z: 0.69 });
+
+            // Буферы экрана и сетки
+            let width = window.innerWidth;
+            let height = window.innerHeight;
+            let dpr = Math.min(window.devicePixelRatio || 1, 2);
+            let fontSize = 10;
+            let cellW = 7;
+            let cellH = 11;
+            let cols = 0;
+            let rows = 0;
+
+            let zBuffer = new Float32Array(0);
+            let shadeBuffer = new Float32Array(0);
+            let edgeBuffer = new Float32Array(0);
+            let layerBuffer = new Uint8Array(0);
+
+            let startTime = performance.now();
+            let lastTime = startTime;
+            let isDissolving = false;
+            let particles = [];
+            let lastGridSnapshot = [];
+
+            // Инициализация UI
+            headerTextEl.textContent = headerTitle;
+            wordInput.value = word;
+            titleInput.value = headerTitle;
+            document.title = headerTitle;
+            cursorEl.style.color = THEMES[currentTheme].cursor;
+
+            function syncAdminButtons() {
+                shapeBtns.forEach(btn => {
+                    const active = btn.dataset.shape === currentShape;
+                    btn.className = active
+                        ? 'shape-btn py-2 px-2 rounded-xl text-xs font-medium border transition-all cursor-pointer bg-pink-600/30 border-pink-400/70 text-white'
+                        : 'shape-btn py-2 px-2 rounded-xl text-xs font-medium border transition-all cursor-pointer bg-black border-zinc-800 text-zinc-400 hover:text-zinc-200 hover:border-zinc-700';
+                    if (btn.dataset.shape === 'star') btn.classList.add('col-span-2', 'sm:col-span-3');
+                });
+                themeBtns.forEach(btn => {
+                    const active = btn.dataset.theme === currentTheme;
+                    btn.className = active
+                        ? 'theme-btn py-1.5 px-2 rounded-xl text-[11px] font-medium border transition-all cursor-pointer bg-pink-600/30 border-pink-400/70 text-white'
+                        : 'theme-btn py-1.5 px-2 rounded-xl text-[11px] font-medium border transition-all cursor-pointer bg-black border-zinc-800 text-zinc-400 hover:text-zinc-200 hover:border-zinc-700';
+                    if (btn.dataset.theme === 'gold') btn.classList.add('col-span-2');
+                });
+            }
+            syncAdminButtons();
+
+            // ===== МАТЕМАТИКА =====
+            function clamp(v, min, max) { return v < min ? min : (v > max ? max : v); }
+            function mix(a, b, t) { return a + (b - a) * t; }
+            function easeOutCubic(t) { t = clamp(t, 0, 1); return 1 - Math.pow(1 - t, 3); }
+            function normalize(v) {
+                const len = Math.hypot(v.x, v.y, v.z) || 1;
+                return { x: v.x / len, y: v.y / len, z: v.z / len };
+            }
+            function dot(a, b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+            function cross(a, b) {
+                return {
+                    x: a.y * b.z - a.z * b.y,
+                    y: a.z * b.x - a.x * b.z,
+                    z: a.x * b.y - a.y * b.x
+                };
+            }
+            function rotateY(p, cosY, sinY) {
+                return { x: p.x * cosY + p.z * sinY, y: p.y, z: -p.x * sinY + p.z * cosY };
+            }
+            function rotateX(p, cosX, sinX) {
+                return { x: p.x, y: p.y * cosX - p.z * sinX, z: p.y * sinX + p.z * cosX };
+            }
+
+            // ===== АДАПТИВНЫЙ РАЗМЕР СЕТКИ =====
+            function resizeCanvas() {
+                width = window.innerWidth;
+                height = window.innerHeight;
+                dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+                canvas.width = Math.floor(width * dpr);
+                canvas.height = Math.floor(height * dpr);
+                ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+                const minSide = Math.min(width, height);
+                fontSize = clamp(Math.round(minSide / 42), 8, 12);
+                cellW = fontSize * 0.66;
+                cellH = fontSize * 1.02;
+
+                cols = Math.ceil(width / cellW);
+                rows = Math.ceil(height / cellH);
+
+                const total = cols * rows;
+                zBuffer = new Float32Array(total);
+                shadeBuffer = new Float32Array(total);
+                edgeBuffer = new Float32Array(total);
+                layerBuffer = new Uint8Array(total);
+            }
+            window.addEventListener('resize', resizeCanvas);
+            resizeCanvas();
+
+            // ===== КОНТРАСТНЫЙ 3D-ШЕЙДЕР ЦВЕТА =====
+            function getShadeColor(shade, edge) {
+                const stops = THEMES[currentTheme].stops;
+                // Контрастная кривая: тёмное основание + резкий яркий rim light на краях
+                const t = clamp(Math.pow(shade, 1.15) * 0.72 + Math.pow(edge, 1.35) * 0.68, 0, 1);
+                const scaled = t * (stops.length - 1);
+                const i0 = Math.min(stops.length - 2, Math.floor(scaled));
+                const f = scaled - i0;
+                const c0 = stops[i0];
+                const c1 = stops[i0 + 1];
+                const r = Math.round(mix(c0[0], c1[0], f));
+                const g = Math.round(mix(c0[1], c1[1], f));
+                const b = Math.round(mix(c0[2], c1[2], f));
+                return `rgb(${r},${g},${b})`;
+            }
+
+            // ===== ЗАПИСЬ ТОЧКИ В Z-БУФЕР =====
+            function plotPoint(pt, normal, edgeVal, layerIdx, cosY, sinY, cosX, sinX, scale, fov, cx, cy, uFactor) {
+                let q = rotateY(pt, cosY, sinY);
+                q = rotateX(q, cosX, sinX);
+
+                let rn = rotateY(normal, cosY, sinY);
+                rn = rotateX(rn, cosX, sinX);
+                if (rn.z < 0) { rn.x = -rn.x; rn.y = -rn.y; rn.z = -rn.z; }
+
+                const depth = fov - q.z;
+                if (depth <= 0.25) return;
+
+                const proj = fov / depth;
+                const sx = cx + q.x * scale * proj;
+                const sy = cy + q.y * scale * proj;
+
+                const col = Math.floor(sx / cellW);
+                const row = Math.floor(sy / cellH);
+                if (col < 0 || col >= cols || row < 0 || row >= rows) return;
+
+                const idx = row * cols + col;
+                if (q.z > zBuffer[idx]) {
+                    zBuffer[idx] = q.z;
+                    const diffuse = Math.max(0, dot(rn, LIGHT));
+                    const rimView = Math.pow(1 - Math.abs(rn.z), 2.0);
+                    const edge = clamp(Math.max(edgeVal, rimView * 0.72), 0, 1);
+                    const finalShade = clamp((0.10 + diffuse * 0.90) * uFactor, 0, 1);
+
+                    shadeBuffer[idx] = finalShade;
+                    edgeBuffer[idx] = edge;
+                    layerBuffer[idx] = layerIdx;
+                }
+            }
+
+            // ===== ОКРУГЛЫЙ, ЧАШЕВИДНЫЙ ЛЕПЕСТОК (БЕЗ ОСТРЫХ КОНУСОВ) =====
+            function petalPoint3D(layer, cosA, sinA, u, v, localBloom) {
+                const tilt = mix(layer.closedTilt, layer.openTilt, localBloom);
+                // Широкий округлый профиль лепестка (тупая верхняя кромка, форма сердца/веера)
+                const roundTip = Math.sqrt(Math.max(0, 1 - Math.pow(Math.max(0, u - 0.55) / 0.45, 2)));
+                const baseSweep = Math.pow(Math.sin(Math.PI * Math.min(u, 0.55) / 1.1), 0.75);
+                const widthProfile = u < 0.55 ? baseSweep : Math.max(0.28, roundTip * 1.02);
+                const lateral = v * (layer.maxWidth * 0.5) * widthProfile;
+
+                // Мягкий изгиб наружу ближе к краю
+                const curlOut = Math.pow(u, 2.3) * layer.curl * (0.25 + 0.75 * localBloom);
+                // Плавная чашевидность по ширине лепестка
+                const cupDepth = (1 - v * v) * layer.cup * Math.sin(Math.PI * u);
+
+                const radial = layer.radiusBase + u * layer.length * Math.sin(tilt) + curlOut - cupDepth * 0.45;
+                const y = layer.yBase - u * layer.length * Math.cos(tilt) + curlOut * 0.12;
+
+                return {
+                    x: radial * sinA + lateral * cosA,
+                    y: y,
+                    z: radial * cosA - lateral * sinA
+                };
+            }
+
+            // ===== РЕНДЕР ЦВЕТОЧНЫХ ФОРМ (РОЗА, ПИОН, ТЮЛЬПАН, ЛОТОС) =====
+            function renderFlower(cfg, rawBloom, cosY, sinY, cosX, sinX, scale, fov, cx, cy) {
+                const uSteps = 28;
+                const vSteps = 26;
+                const du = 0.015;
+                const dv = 0.02;
+
+                for (let l = 0; l < cfg.layers.length; l++) {
+                    const layer = cfg.layers[l];
+                    const delay = (cfg.layers.length - 1 - l) * 0.08;
+                    const localBloom = easeOutCubic(clamp((rawBloom - delay) / (1 - delay), 0, 1));
+
+                    for (let p = 0; p < layer.count; p++) {
+                        const angle = (2 * Math.PI * p) / layer.count + layer.offsetAngle;
+                        const cosA = Math.cos(angle);
+                        const sinA = Math.sin(angle);
+
+                        for (let iu = 1; iu <= uSteps; iu++) {
+                            const u = iu / uSteps;
+                            const uFactor = 0.20 + 0.80 * Math.pow(u, 0.85);
+                            const tipEdge = Math.pow(Math.max(0, (u - 0.72) / 0.28), 1.8);
+
+                            for (let iv = 0; iv <= vSteps; iv++) {
+                                const v = (iv / vSteps) * 2 - 1;
+                                const pt = petalPoint3D(layer, cosA, sinA, u, v, localBloom);
+                                const pu = petalPoint3D(layer, cosA, sinA, Math.min(1, u + du), v, localBloom);
+                                const pv = petalPoint3D(layer, cosA, sinA, u, Math.min(1, v + dv), localBloom);
+
+                                const n = normalize(cross(
+                                    { x: pu.x - pt.x, y: pu.y - pt.y, z: pu.z - pt.z },
+                                    { x: pv.x - pt.x, y: pv.y - pt.y, z: pv.z - pt.z }
+                                ));
+                                const sideEdge = Math.pow(Math.abs(v), 3.4);
+                                const edgeVal = Math.max(tipEdge, sideEdge * 0.85);
+
+                                plotPoint(pt, n, edgeVal, l, cosY, sinY, cosX, sinX, scale, fov, cx, cy, uFactor);
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ===== 3D СЕРДЦЕ =====
+            function renderHeart(bloom, cosY, sinY, cosX, sinX, scale, fov, cx, cy) {
+                const s = 0.044 * (0.45 + 0.55 * bloom);
+                const tSteps = 84;
+                const vSteps = 26;
+                for (let it = 0; it < tSteps; it++) {
+                    const a = (it / tSteps) * Math.PI * 2;
+                    const hx = 16 * Math.pow(Math.sin(a), 3);
+                    const hy = -(13 * Math.cos(a) - 5 * Math.cos(2 * a) - 2 * Math.cos(3 * a) - Math.cos(4 * a));
+
+                    for (let iv = 0; iv <= vSteps; iv++) {
+                        const phi = (iv / vSteps) * Math.PI - Math.PI / 2;
+                        const cp = Math.cos(phi);
+                        const sp = Math.sin(phi);
+                        const pt = { x: hx * cp * s, y: hy * cp * s - 0.08, z: sp * 0.42 * (0.55 + 0.45 * bloom) };
+                        const n = normalize({ x: hx * cp * 0.08, y: hy * cp * 0.08, z: sp * 1.4 });
+                        const edge = Math.pow(Math.abs(cp), 3.0) * 0.9;
+                        plotPoint(pt, n, edge, 0, cosY, sinY, cosX, sinX, scale, fov, cx, cy, 0.35 + 0.65 * Math.abs(cp));
+                    }
+                }
+            }
+
+            // ===== 3D СФЕРА =====
+            function renderSphere(bloom, cosY, sinY, cosX, sinX, scale, fov, cx, cy) {
+                const r = 0.72 * (0.42 + 0.58 * bloom);
+                const latSteps = 56;
+                const lonSteps = 72;
+                for (let i = 0; i <= latSteps; i++) {
+                    const theta = (i / latSteps) * Math.PI;
+                    const st = Math.sin(theta), ct = Math.cos(theta);
+                    for (let j = 0; j < lonSteps; j++) {
+                        const phi = (j / lonSteps) * Math.PI * 2;
+                        const nx = st * Math.cos(phi);
+                        const ny = ct;
+                        const nz = st * Math.sin(phi);
+                        const pt = { x: nx * r, y: ny * r, z: nz * r };
+                        const n = { x: nx, y: ny, z: nz };
+                        plotPoint(pt, n, 0, 0, cosY, sinY, cosX, sinX, scale, fov, cx, cy, 0.95);
+                    }
+                }
+            }
+
+            // ===== 3D КРИСТАЛЛИЧЕСКАЯ ЗВЕЗДА =====
+            function renderStar(bloom, cosY, sinY, cosX, sinX, scale, fov, cx, cy) {
+                const s = 0.85 * (0.42 + 0.58 * bloom);
+                const spikes = 5;
+                const segSteps = 22;
+                const radSteps = 22;
+
+                const ringPts = [];
+                for (let k = 0; k < spikes * 2; k++) {
+                    const ang = (k / (spikes * 2)) * Math.PI * 2 - Math.PI / 2;
+                    const rad = (k % 2 === 0 ? 1.0 : 0.42) * s;
+                    ringPts.push({ x: Math.cos(ang) * rad, y: Math.sin(ang) * rad, z: 0 });
+                }
+
+                for (let side = -1; side <= 1; side += 2) {
+                    const apex = { x: 0, y: 0, z: side * 0.34 * s };
+                    for (let k = 0; k < ringPts.length; k++) {
+                        const a = ringPts[k];
+                        const b = ringPts[(k + 1) % ringPts.length];
+                        const n = normalize(cross(
+                            { x: a.x - apex.x, y: a.y - apex.y, z: a.z - apex.z },
+                            { x: b.x - apex.x, y: b.y - apex.y, z: b.z - apex.z }
+                        ));
+
+                        for (let ir = 1; ir <= radSteps; ir++) {
+                            const ur = ir / radSteps;
+                            for (let is = 0; is <= segSteps; is++) {
+                                const us = is / segSteps;
+                                const bx = mix(a.x, b.x, us);
+                                const by = mix(a.y, b.y, us);
+                                const pt = {
+                                    x: mix(apex.x, bx, ur),
+                                    y: mix(apex.y, by, ur),
+                                    z: mix(apex.z, 0, ur)
+                                };
+                                const edge = Math.pow(ur, 3.0) * 0.92;
+                                plotPoint(pt, n, edge, 0, cosY, sinY, cosX, sinX, scale, fov, cx, cy, 0.35 + 0.65 * ur);
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ===== РАСПАД НА СВЕТЯЩИЕСЯ ЧАСТИЦЫ-БУКВЫ =====
+            function triggerDissolve() {
+                isDissolving = true;
+                particles = [];
+                const cx = width * 0.5;
+                const cy = height * 0.54;
+
+                for (let i = 0; i < lastGridSnapshot.length; i++) {
+                    const cell = lastGridSnapshot[i];
+                    const dx = cell.x - cx;
+                    const dy = cell.y - cy;
+                    const dist = Math.hypot(dx, dy) || 1;
+                    const speed = 18 + Math.random() * 68;
+
+                    particles.push({
+                        x: cell.x,
+                        y: cell.y,
+                        vx: (dx / dist) * speed + (Math.random() - 0.5) * 26,
+                        vy: (dy / dist) * speed - 10 - Math.random() * 34,
+                        ch: cell.ch,
+                        color: cell.color,
+                        alpha: 0.96,
+                        phase: Math.random() * Math.PI * 2,
+                        twinkleSpeed: 4 + Math.random() * 6,
+                        decay: 0.28 + Math.random() * 0.38
+                    });
+                }
+            }
+
+            // ===== ГЛАВНЫЙ ЦИКЛ 60 FPS =====
+            function render(now) {
+                try {
+                    const dt = Math.min((now - lastTime) / 1000, 0.05);
+                    lastTime = now;
+
+                    let t;
+                    if (autoPlay) {
+                        const elapsed = (now - startTime) / 1000;
+                        t = elapsed % CYCLE_DURATION;
+                        if (adminModal.classList.contains('open')) {
+                            timeSlider.value = t.toFixed(1);
+                        }
+                    } else {
+                        t = manualTime;
+                    }
+
+                    ctx.fillStyle = '#000000';
+                    ctx.fillRect(0, 0, width, height);
+
+                    ctx.font = `700 ${fontSize}px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace`;
+                    ctx.textAlign = 'center';
+                    ctx.textBaseline = 'middle';
+                    ctx.shadowBlur = 0;
+
+                    if (t < HOLD_END) {
+                        if (isDissolving) {
+                            isDissolving = false;
+                            particles = [];
+                        }
+
+                        zBuffer.fill(-1e9);
+
+                        const rawBloom = t < BLOOM_END ? t / BLOOM_END : 1.0;
+                        const bloom = easeOutCubic(rawBloom);
+                        const breath = t < BLOOM_END ? 0 : Math.sin((t - BLOOM_END) * 1.65);
+
+                        const yaw = t * 0.45 * rotSpeed;
+                        const flowerCfg = FLOWER_CONFIGS[currentShape];
+                        const pitch = flowerCfg ? flowerCfg.pitch : 0.26;
+                        const cosY = Math.cos(yaw), sinY = Math.sin(yaw);
+                        const cosX = Math.cos(pitch), sinX = Math.sin(pitch);
+
+                        const minSide = Math.min(width, height);
+                        const baseScaleFactor = flowerCfg ? flowerCfg.scaleFactor : 0.46;
+                        const scale = minSide * baseScaleFactor * userScale * (1 + breath * 0.028);
+                        const fov = 3.8;
+                        const cx = width * 0.5;
+                        const cy = height * 0.54;
+
+                        if (flowerCfg) {
+                            renderFlower(flowerCfg, rawBloom, cosY, sinY, cosX, sinX, scale, fov, cx, cy);
+                        } else if (currentShape === 'heart') {
+                            renderHeart(bloom, cosY, sinY, cosX, sinX, scale, fov, cx, cy);
+                        } else if (currentShape === 'sphere') {
+                            renderSphere(bloom, cosY, sinY, cosX, sinX, scale, fov, cx, cy);
+                        } else if (currentShape === 'star') {
+                            renderStar(bloom, cosY, sinY, cosX, sinX, scale, fov, cx, cy);
+                        }
+
+                        const activeWord = word || 'длятебя';
+                        const wLen = activeWord.length;
+                        lastGridSnapshot = [];
+
+                        for (let r = 0; r < rows; r++) {
+                            const py = r * cellH + cellH * 0.5;
+                            for (let c = 0; c < cols; c++) {
+                                const idx = r * cols + c;
+                                if (zBuffer[idx] <= -1e8) continue;
+
+                                const px = c * cellW + cellW * 0.5;
+                                const ch = activeWord[(c + r * 2) % wLen];
+                                const color = getShadeColor(shadeBuffer[idx], edgeBuffer[idx]);
+
+                                ctx.fillStyle = color;
+                                ctx.fillText(ch, px, py);
+                                lastGridSnapshot.push({ x: px, y: py, ch: ch, color: color });
+                            }
+                        }
+                    } else {
+                        if (!isDissolving) {
+                            triggerDissolve();
+                        }
+                        for (let i = 0; i < particles.length; i++) {
+                            const p = particles[i];
+                            p.x += p.vx * dt;
+                            p.y += p.vy * dt + Math.sin(t * 3.0 + p.phase) * 14 * dt;
+                            p.alpha = Math.max(0, p.alpha - p.decay * dt);
+                            if (p.alpha <= 0.01) continue;
+
+                            const twinkle = 0.7 + 0.3 * Math.sin(t * p.twinkleSpeed + p.phase);
+                            ctx.globalAlpha = clamp(p.alpha * twinkle, 0, 1);
+                            ctx.fillStyle = p.color;
+                            ctx.fillText(p.ch, p.x, p.y);
+                        }
+                        ctx.globalAlpha = 1;
+                    }
+                } catch (err) {
+                    console.error('Render error:', err);
+                }
+
+                requestAnimationFrame(render);
+            }
+
+            // ===== ЛОГИКА АДМИН-ПАНЕЛИ =====
+            function openAdmin() {
+                wordInput.value = word;
+                titleInput.value = headerTitle;
+                speedSlider.value = rotSpeed;
+                speedVal.textContent = `${rotSpeed.toFixed(1)}x`;
+                scaleSlider.value = userScale;
+                scaleVal.textContent = `${userScale.toFixed(2)}x`;
+                autoPlayToggle.checked = autoPlay;
+                syncAdminButtons();
+                adminModal.classList.add('open');
+            }
+
+            function closeAdmin() {
+                adminModal.classList.remove('open');
+            }
+
+            function restartAnimation() {
+                startTime = performance.now();
+                lastTime = startTime;
+                manualTime = 0;
+                isDissolving = false;
+                particles = [];
+            }
+
+            gearBtn.addEventListener('click', openAdmin);
+            closeAdminBtn.addEventListener('click', closeAdmin);
+            adminModal.addEventListener('click', (e) => {
+                if (e.target === adminModal) closeAdmin();
+            });
+
+            shapeBtns.forEach(btn => {
+                btn.addEventListener('click', () => {
+                    currentShape = btn.dataset.shape;
+                    syncAdminButtons();
+                    restartAnimation();
+                    saveConfigToCloud(true);
+                });
+            });
+
+            themeBtns.forEach(btn => {
+                btn.addEventListener('click', () => {
+                    currentTheme = btn.dataset.theme;
+                    cursorEl.style.color = THEMES[currentTheme].cursor;
+                    syncAdminButtons();
+                    saveConfigToCloud(true);
+                });
+            });
+
+            wordInput.addEventListener('input', () => {
+                word = wordInput.value.trim().replace(/\s+/g, '') || 'длятебя';
+                saveConfigToCloud(false);
+            });
+
+            titleInput.addEventListener('input', () => {
+                headerTitle = titleInput.value.trim() || 'для тебя:';
+                headerTextEl.textContent = headerTitle;
+                document.title = headerTitle;
+                saveConfigToCloud(false);
+            });
+
+            speedSlider.addEventListener('input', () => {
+                rotSpeed = parseFloat(speedSlider.value);
+                speedVal.textContent = `${rotSpeed.toFixed(1)}x`;
+                saveConfigToCloud(false);
+            });
+
+            scaleSlider.addEventListener('input', () => {
+                userScale = parseFloat(scaleSlider.value);
+                scaleVal.textContent = `${userScale.toFixed(2)}x`;
+                saveConfigToCloud(false);
+            });
+
+            autoPlayToggle.addEventListener('change', () => {
+                autoPlay = autoPlayToggle.checked;
+                if (autoPlay) {
+                    startTime = performance.now() - manualTime * 1000;
+                }
+                saveConfigToCloud(true);
+            });
+
+            timeSlider.addEventListener('input', () => {
+                autoPlay = false;
+                autoPlayToggle.checked = false;
+                manualTime = parseFloat(timeSlider.value);
+                if (manualTime < HOLD_END) {
+                    isDissolving = false;
+                }
+                saveConfigToCloud(false);
+            });
+
+            saveForAllBtn.addEventListener('click', () => {
+                saveConfigToCloud(true);
+            });
+
+            restartBtn.addEventListener('click', () => {
+                autoPlay = true;
+                autoPlayToggle.checked = true;
+                restartAnimation();
+                saveConfigToCloud(true);
+                closeAdmin();
+            });
+
+            hideGearBtn.addEventListener('click', () => {
+                gearBtn.classList.add('hidden-for-record');
+                closeAdmin();
+            });
+
+            // Двойной тап по заголовку сверху возвращает шестерёнку и открывает админку
+            let tapCount = 0;
+            let tapTimer = null;
+            headerTrigger.addEventListener('click', () => {
+                tapCount++;
+                clearTimeout(tapTimer);
+                if (tapCount >= 2) {
+                    tapCount = 0;
+                    gearBtn.classList.remove('hidden-for-record');
+                    openAdmin();
+                } else {
+                    tapTimer = setTimeout(() => { tapCount = 0; }, 380);
+                }
+            });
+
+            // Shift + A открывает/закрывает админку
+            window.addEventListener('keydown', (e) => {
+                if (e.shiftKey && (e.key === 'A' || e.key === 'a' || e.key === 'Ф' || e.key === 'ф')) {
+                    if (adminModal.classList.contains('open')) {
+                        closeAdmin();
+                    } else {
+                        gearBtn.classList.remove('hidden-for-record');
+                        openAdmin();
+                    }
+                }
+            });
+
+            // Автооткрытие админки при ?admin=1
+            if (params.get('admin') === '1') {
+                setTimeout(openAdmin, 120);
+            }
+
+            window.addEventListener('load', () => {
+                startTime = performance.now();
+                lastTime = startTime;
+                initFirebaseSync();
+                requestAnimationFrame(render);
+            });
+        })();
+    </script>
+</body>
+</html>

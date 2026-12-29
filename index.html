@@ -393,8 +393,78 @@
                 syncStatusDot.innerHTML = `<span class="w-1.5 h-1.5 rounded-full ${dotClass}"></span>${text}`;
             }
 
+            async function saveConfigToGitHub() {
+                const token = (ghTokenInput && ghTokenInput.value.trim()) || localStorage.getItem('gh_admin_token') || '';
+                const repo = (ghRepoInput && ghRepoInput.value.trim()) || localStorage.getItem('gh_admin_repo') || 'auccc888/LoveMariaBaxilka';
+                if (!token || !repo) {
+                    setSyncStatus('error', 'Введи GitHub Token в админке');
+                    return;
+                }
+                setSyncStatus('saving', 'Сохранение в GitHub...');
+                try {
+                    const cfg = {
+                        shape: currentShape,
+                        theme: currentTheme,
+                        word: word,
+                        headerTitle: headerTitle,
+                        rotSpeed: rotSpeed,
+                        userScale: userScale,
+                        autoPlay: autoPlay,
+                        manualTime: manualTime,
+                        updatedAt: Date.now()
+                    };
+                    const base64Content = btoa(unescape(encodeURIComponent(JSON.stringify(cfg, null, 2))));
+                    const apiUrl = `https://api.github.com/repos/${repo}/contents/config.json`;
+                    const headers = {
+                        'Authorization': `token ${token}`,
+                        'Accept': 'application/vnd.github.v3+json',
+                        'Content-Type': 'application/json'
+                    };
+                    let sha = undefined;
+                    const getRes = await fetch(apiUrl, { headers });
+                    if (getRes.ok) {
+                        const data = await getRes.json();
+                        sha = data.sha;
+                    }
+                    const putRes = await fetch(apiUrl, {
+                        method: 'PUT',
+                        headers,
+                        body: JSON.stringify({
+                            message: 'Update config.json from Admin Panel',
+                            content: base64Content,
+                            ...(sha ? { sha } : {})
+                        })
+                    });
+                    if (putRes.ok) {
+                        setSyncStatus('synced', 'Сохранено для всех (GitHub)');
+                    } else {
+                        setSyncStatus('error', 'Ошибка сохранения в GitHub');
+                    }
+                } catch (e) {
+                    setSyncStatus('error', 'Ошибка сети');
+                }
+            }
+
+            async function loadConfigFromGitHub() {
+                try {
+                    const res = await fetch(`./config.json?t=${Date.now()}`, { cache: 'no-store' });
+                    if (res.ok) {
+                        const data = await res.json();
+                        applyRemoteConfig(data);
+                        setSyncStatus('synced', 'Загружено из config.json');
+                    }
+                } catch (e) {
+                    // config.json may not exist yet
+                }
+            }
+
             async function saveConfigToCloud(immediate = false) {
-                if (!db || !currentUser || !configDocRef || isApplyingRemote) return;
+                if (!db || !currentUser || !configDocRef || isApplyingRemote) {
+                    if (immediate && !isApplyingRemote) {
+                        await saveConfigToGitHub();
+                    }
+                    return;
+                }
                 const doSave = async () => {
                     setSyncStatus('saving', 'Сохранение...');
                     try {
@@ -481,7 +551,8 @@
             async function initFirebaseSync() {
                 try {
                     if (typeof __firebase_config === 'undefined') {
-                        setSyncStatus('error', 'Локальный режим');
+                        setSyncStatus('error', 'GitHub режим (config.json)');
+                        loadConfigFromGitHub();
                         return;
                     }
                     const firebaseConfig = JSON.parse(__firebase_config);
@@ -654,6 +725,8 @@
 
             let startTime = performance.now();
             let lastTime = startTime;
+            let simTime = 0;
+            let yawAngle = 0;
             let isDissolving = false;
             let particles = [];
             let lastGridSnapshot = [];
@@ -966,14 +1039,16 @@
 
                     let t;
                     if (autoPlay) {
-                        const elapsed = (now - startTime) / 1000;
-                        t = elapsed % CYCLE_DURATION;
+                        simTime = (simTime + dt) % CYCLE_DURATION;
+                        t = simTime;
                         if (adminModal.classList.contains('open')) {
                             timeSlider.value = t.toFixed(1);
                         }
                     } else {
                         t = manualTime;
+                        simTime = manualTime;
                     }
+                    yawAngle += dt * 0.45 * rotSpeed;
 
                     ctx.fillStyle = '#000000';
                     ctx.fillRect(0, 0, width, height);
@@ -995,7 +1070,7 @@
                         const bloom = easeOutCubic(rawBloom);
                         const breath = t < BLOOM_END ? 0 : Math.sin((t - BLOOM_END) * 1.65);
 
-                        const yaw = t * 0.45 * rotSpeed;
+                        const yaw = yawAngle;
                         const flowerCfg = FLOWER_CONFIGS[currentShape];
                         const pitch = flowerCfg ? flowerCfg.pitch : 0.26;
                         const cosY = Math.cos(yaw), sinY = Math.sin(yaw);
@@ -1039,6 +1114,42 @@
                         }
                     } else {
                         if (!isDissolving) {
+                            if (lastGridSnapshot.length === 0) {
+                                // Populate snapshot once if scrubbed directly into dissolve phase
+                                zBuffer.fill(-1e9);
+                                const flowerCfg = FLOWER_CONFIGS[currentShape];
+                                const pitch = flowerCfg ? flowerCfg.pitch : 0.26;
+                                const cosY = Math.cos(yawAngle), sinY = Math.sin(yawAngle);
+                                const cosX = Math.cos(pitch), sinX = Math.sin(pitch);
+                                const minSide = Math.min(width, height);
+                                const baseScaleFactor = flowerCfg ? flowerCfg.scaleFactor : 0.46;
+                                const scale = minSide * baseScaleFactor * userScale;
+                                const fov = 3.8;
+                                const cx = width * 0.5;
+                                const cy = height * 0.54;
+                                if (flowerCfg) {
+                                    renderFlower(flowerCfg, 1.0, cosY, sinY, cosX, sinX, scale, fov, cx, cy);
+                                } else if (currentShape === 'heart') {
+                                    renderHeart(1.0, cosY, sinY, cosX, sinX, scale, fov, cx, cy);
+                                } else if (currentShape === 'sphere') {
+                                    renderSphere(1.0, cosY, sinY, cosX, sinX, scale, fov, cx, cy);
+                                } else if (currentShape === 'star') {
+                                    renderStar(1.0, cosY, sinY, cosX, sinX, scale, fov, cx, cy);
+                                }
+                                const activeWord = word || 'длятебя';
+                                const wLen = activeWord.length;
+                                for (let r = 0; r < rows; r++) {
+                                    const py = r * cellH + cellH * 0.5;
+                                    for (let c = 0; c < cols; c++) {
+                                        const idx = r * cols + c;
+                                        if (zBuffer[idx] <= -1e8) continue;
+                                        const px = c * cellW + cellW * 0.5;
+                                        const ch = activeWord[(c + r * 2) % wLen];
+                                        const color = getShadeColor(shadeBuffer[idx], edgeBuffer[idx]);
+                                        lastGridSnapshot.push({ x: px, y: py, ch: ch, color: color });
+                                    }
+                                }
+                            }
                             triggerDissolve();
                         }
                         for (let i = 0; i < particles.length; i++) {
@@ -1082,6 +1193,7 @@
             function restartAnimation() {
                 startTime = performance.now();
                 lastTime = startTime;
+                simTime = 0;
                 manualTime = 0;
                 isDissolving = false;
                 particles = [];

@@ -1,11 +1,11 @@
 {
   "shape": "rose",
-  "theme": "redRose",
+  "theme": "neonPink",
   "word": "длятебя",
   "headerTitle": "для тебя:",
   "rotSpeed": 2.1,
-  "userScale": 1.45,
+  "userScale": 0.8,
   "autoPlay": true,
   "manualTime": 0,
-  "updatedAt": 1798640073379
+  "updatedAt": 1798640084298
 }

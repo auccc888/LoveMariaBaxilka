@@ -42,6 +42,87 @@
             color: #ff9ec7;
         }
 
+        /* Окно с кодом снизу (как в видео) */
+        #codeWindow {
+            position: fixed;
+            bottom: 14px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: calc(100% - 20px);
+            max-width: 520px;
+            background: rgba(14, 14, 18, 0.92);
+            border: 1px solid rgba(255, 255, 255, 0.09);
+            border-radius: 14px;
+            box-shadow: 0 12px 36px rgba(0, 0, 0, 0.85);
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+            overflow: hidden;
+            z-index: 15;
+            pointer-events: none;
+            transition: opacity 0.25s ease;
+        }
+        #codeWindow.code-hidden {
+            opacity: 0;
+            pointer-events: none;
+        }
+        .code-titlebar {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            padding: 7px 12px;
+            background: rgba(255, 255, 255, 0.03);
+            border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+        }
+        .code-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+        }
+        .code-viewport {
+            height: 108px;
+            overflow: hidden;
+            position: relative;
+            padding: 8px 10px;
+        }
+        #codeLines {
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+            font-size: 10.5px;
+            line-height: 1.52;
+            white-space: pre;
+            will-change: transform;
+        }
+        .code-line {
+            display: flex;
+            gap: 10px;
+            padding: 0 6px;
+            margin: 0 -6px;
+            border-left: 2px solid transparent;
+            border-radius: 4px;
+            transition: background-color 0.18s ease, border-color 0.18s ease;
+        }
+        .code-line.active-line {
+            background-color: rgba(255, 92, 161, 0.16);
+            border-left-color: #ff5ca1;
+        }
+        .code-ln {
+            color: #52525b;
+            min-width: 18px;
+            text-align: right;
+            user-select: none;
+            transition: color 0.18s ease;
+        }
+        .code-line.active-line .code-ln {
+            color: #ff9ec7;
+            font-weight: 700;
+        }
+        .tok-kw { color: #f472b6; }
+        .tok-fn { color: #60a5fa; }
+        .tok-str { color: #86efac; }
+        .tok-num { color: #fbbf24; }
+        .tok-op { color: #c084fc; }
+        .tok-cm { color: #52525b; }
+        .tok-id { color: #e4e4e7; }
+
         /* Едва заметная кнопка шестерёнки в правом нижнем углу */
         #gearBtn {
             opacity: 0.22;
@@ -106,9 +187,22 @@
     <!-- Основной Canvas с 2D screen-space ASCII-сеткой и Float32Array Z-буфером -->
     <canvas id="bloomCanvas"></canvas>
 
+    <!-- Скроллящееся окно с кодом снизу (в стиле bloom.py) -->
+    <div id="codeWindow" aria-hidden="true">
+        <div class="code-titlebar">
+            <span class="code-dot" style="background:#ff5f56"></span>
+            <span class="code-dot" style="background:#ffbd2e"></span>
+            <span class="code-dot" style="background:#27c93f"></span>
+            <span id="codeTitleLabel" class="text-[11px] text-zinc-400 font-mono ml-2">bloom.py — main()</span>
+        </div>
+        <div class="code-viewport">
+            <div id="codeLines"></div>
+        </div>
+    </div>
+
     <!-- Скрытная кнопка шестерёнки (только для владельца) -->
     <button id="gearBtn" type="button" aria-label="Настройки"
-        class="fixed bottom-5 right-5 z-20 w-9 h-9 rounded-full flex items-center justify-center text-zinc-300 bg-zinc-900/50 border border-zinc-700/40 text-base cursor-pointer">
+        class="fixed bottom-[154px] right-4 z-20 w-9 h-9 rounded-full flex items-center justify-center text-zinc-300 bg-zinc-900/50 border border-zinc-700/40 text-base cursor-pointer">
         ⚙
     </button>
 
@@ -117,7 +211,7 @@
         <div class="w-full max-w-sm rounded-2xl bg-zinc-950 border border-pink-500/25 shadow-[0_14px_48px_rgba(0,0,0,0.95)] p-4 sm:p-5 flex flex-col gap-3.5 max-h-[90vh]">
             <!-- Шапка админки -->
             <div class="flex items-center justify-between border-b border-zinc-800/80 pb-2.5 shrink-0">
-                <span class="text-xs uppercase tracking-widest text-pink-300 font-semibold">Админ-панель</span>
+                <span id="modalTitleLabel" class="text-xs uppercase tracking-widest text-pink-300 font-semibold">Настройки</span>
                 <button id="closeAdminBtn" type="button" aria-label="Закрыть"
                     class="text-xl leading-none text-zinc-400 hover:text-white px-2 py-0.5 rounded-lg hover:bg-zinc-900 transition-colors cursor-pointer">
                     ×
@@ -202,7 +296,7 @@
                 <!-- Действия -->
                 <div class="flex flex-col gap-2 pt-1.5 shrink-0">
                     <!-- Индикатор синхронизации для всех -->
-                    <div id="syncStatusBar" class="flex items-center justify-between px-3 py-1.5 rounded-xl bg-black/80 border border-zinc-800/80 text-[11px]">
+                    <div id="syncStatusBar" class="hidden owner-only flex items-center justify-between px-3 py-1.5 rounded-xl bg-black/80 border border-zinc-800/80 text-[11px]">
                         <span id="syncStatusDot" class="flex items-center gap-1.5 text-zinc-400">
                             <span class="w-1.5 h-1.5 rounded-full bg-zinc-500"></span>
                             Подключение...
@@ -211,16 +305,24 @@
                     </div>
 
                     <button id="saveForAllBtn" type="button"
-                        class="w-full py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 active:scale-[0.98] text-xs font-medium tracking-wider text-white border border-emerald-400/30 transition-all cursor-pointer">
+                        class="hidden owner-only w-full py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 active:scale-[0.98] text-xs font-medium tracking-wider text-white border border-emerald-400/30 transition-all cursor-pointer">
                         Сохранить для всех
+                    </button>
+                    <button id="newPlayerModeBtn" type="button"
+                        class="hidden owner-only w-full py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 active:scale-[0.98] text-xs text-amber-300 border border-amber-500/35 transition-all cursor-pointer">
+                        Режим нового игрока: выкл
+                    </button>
+                    <button id="resetLocalBtn" type="button"
+                        class="w-full py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 active:scale-[0.98] text-[11px] text-zinc-300 border border-zinc-700/60 transition-all cursor-pointer">
+                        Сбросить мои настройки
                     </button>
 
                     <!-- Блок обновления сайта прямо из админки (GitHub Deploy) -->
-                    <div id="admin-deploy-panel" class="p-3 rounded-xl bg-black/90 border border-zinc-800 flex flex-col gap-2 mt-1">
+                    <div id="admin-deploy-panel" class="hidden owner-only p-3 rounded-xl bg-black/90 border border-zinc-800 flex flex-col gap-2 mt-1">
                         <span class="text-[11px] uppercase tracking-wider text-blue-300 font-semibold">Обновление сайта (GitHub)</span>
                         <input id="gh-token" type="password" placeholder="GitHub Token (repo)" value=""
                             class="w-full px-2.5 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 focus:border-blue-500/60 focus:outline-none text-xs text-white placeholder-zinc-600">
-                        <input id="gh-repo" type="text" placeholder="username/repo" value="auccc888/LoveMariaBaxilka"
+                        <input id="gh-repo" type="text" placeholder="username/repo" value=""
                             class="w-full px-2.5 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 focus:border-blue-500/60 focus:outline-none text-xs text-white placeholder-zinc-600">
                         <input id="gh-path" type="text" placeholder="index.html" value="index.html"
                             class="w-full px-2.5 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 focus:border-blue-500/60 focus:outline-none text-xs text-white placeholder-zinc-600">
@@ -233,6 +335,11 @@
                         <div id="gh-status" class="text-[11px] text-zinc-400 leading-snug"></div>
                     </div>
 
+                    <label class="flex items-center justify-between px-3 py-2 rounded-xl bg-black/60 border border-zinc-800/80 text-xs text-zinc-300 cursor-pointer">
+                        <span>Показывать код снизу</span>
+                        <input id="showCodeToggle" type="checkbox" checked class="w-3.5 h-3.5 accent-pink-500 rounded cursor-pointer">
+                    </label>
+
                     <button id="restartBtn" type="button"
                         class="w-full py-2.5 rounded-xl bg-gradient-to-r from-pink-700 to-rose-600 hover:from-pink-600 hover:to-rose-500 active:scale-[0.98] text-xs font-medium tracking-wider text-white border border-pink-400/30 transition-all cursor-pointer">
                         Перезапустить анимацию
@@ -242,7 +349,7 @@
                         Скрыть шестерёнку
                     </button>
                     <p class="text-[10px] text-zinc-500 text-center leading-snug">
-                        Вернуть панель: двойной тап по надписи сверху, Shift+A или ?admin=1
+                        Вернуть панель: двойной тап по надписи сверху или Shift+A
                     </p>
                 </div>
             </div>
@@ -283,6 +390,119 @@
             const syncStatusDot = document.getElementById('syncStatusDot');
             const restartBtn = document.getElementById('restartBtn');
             const hideGearBtn = document.getElementById('hideGearBtn');
+            const codeWindow = document.getElementById('codeWindow');
+            const codeLinesEl = document.getElementById('codeLines');
+            const codeTitleLabel = document.getElementById('codeTitleLabel');
+            const showCodeToggle = document.getElementById('showCodeToggle');
+            let showCode = true;
+            let lastCodePhase = '';
+
+            function escapeHtml(s) {
+                return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+            }
+
+            function buildCodeDisplay(phase = 'bloom') {
+                if (!codeLinesEl) return;
+                const w = escapeHtml(word || 'длятебя');
+                const sh = escapeHtml(currentShape || 'rose');
+                const isFlower = !!FLOWER_CONFIGS[currentShape];
+
+                let title = 'index.html — render()';
+                let rawLines = [];
+
+                if (phase === 'dissolve') {
+                    title = 'triggerDissolve() — particles';
+                    rawLines = [
+                        `<span class="tok-kw">function</span> <span class="tok-fn">triggerDissolve</span>() {`,
+                        `  isDissolving = <span class="tok-kw">true</span>; particles = [];`,
+                        `  <span class="tok-kw">for</span> (<span class="tok-kw">let</span> i = <span class="tok-num">0</span>; i &lt; lastGridSnapshot.length; i++) {`,
+                        `    <span class="tok-kw">const</span> cell = lastGridSnapshot[i];`,
+                        `    <span class="tok-kw">const</span> dx = cell.x - cx, dy = cell.y - cy;`,
+                        `    <span class="tok-kw">const</span> dist = Math.hypot(dx, dy) || <span class="tok-num">1</span>;`,
+                        `    <span class="tok-kw">const</span> speed = <span class="tok-num">18</span> + Math.random() * <span class="tok-num">68</span>;`,
+                        `    particles.push({ x: cell.x, y: cell.y,`,
+                        `      vx: (dx / dist) * speed, vy: (dy / dist) * speed - <span class="tok-num">10</span>,`,
+                        `      ch: cell.ch, color: cell.color, alpha: <span class="tok-num">0.96</span> });`,
+                        `  }`,
+                        `}`,
+                        `<span class="tok-cm">// обновление частиц каждый кадр</span>`,
+                        `<span class="tok-kw">for</span> (<span class="tok-kw">const</span> p <span class="tok-kw">of</span> particles) {`,
+                        `  p.x += p.vx * dt;`,
+                        `  p.y += p.vy * dt + Math.sin(t * <span class="tok-num">3.0</span> + p.phase) * <span class="tok-num">14</span> * dt;`,
+                        `  p.alpha = Math.max(<span class="tok-num">0</span>, p.alpha - p.decay * dt);`,
+                        `  ctx.globalAlpha = p.alpha * twinkle;`,
+                        `  ctx.fillText(p.ch, p.x, p.y);`,
+                        `}`
+                    ];
+                } else if (isFlower) {
+                    title = `renderFlower("${sh}") — plotPoint()`;
+                    rawLines = [
+                        `<span class="tok-kw">function</span> <span class="tok-fn">petalPoint3D</span>(layer, cosA, sinA, u, v, bloom) {`,
+                        `  <span class="tok-kw">const</span> tilt = mix(layer.closedTilt, layer.openTilt, bloom);`,
+                        `  <span class="tok-kw">const</span> curl = Math.pow(u, <span class="tok-num">2.3</span>) * layer.curl * bloom;`,
+                        `  <span class="tok-kw">const</span> cup = (<span class="tok-num">1</span> - v * v) * layer.cup * Math.sin(Math.PI * u);`,
+                        `  <span class="tok-kw">const</span> r = layer.radiusBase + u * layer.length * Math.sin(tilt) + curl;`,
+                        `  <span class="tok-kw">const</span> y = layer.yBase - u * layer.length * Math.cos(tilt);`,
+                        `  <span class="tok-kw">return</span> { x: r * sinA + lat * cosA, y, z: r * cosA - lat * sinA };`,
+                        `}`,
+                        `<span class="tok-kw">function</span> <span class="tok-fn">plotPoint</span>(pt, n, edge, cosY, sinY, scale) {`,
+                        `  <span class="tok-kw">const</span> q = rotateX(rotateY(pt, cosY, sinY), cosX, sinX);`,
+                        `  <span class="tok-kw">const</span> proj = fov / (fov - q.z);`,
+                        `  <span class="tok-kw">const</span> idx = row * cols + col;`,
+                        `  <span class="tok-kw">if</span> (q.z &gt; zBuffer[idx]) {`,
+                        `    zBuffer[idx] = q.z;`,
+                        `    shadeBuffer[idx] = (<span class="tok-num">0.10</span> + Math.max(<span class="tok-num">0</span>, dot(rn, LIGHT)) * <span class="tok-num">0.90</span>);`,
+                        `  }`,
+                        `}`,
+                        `<span class="tok-kw">const</span> word = <span class="tok-str">"${w}"</span>;`,
+                        `ctx.fillStyle = getShadeColor(shadeBuffer[idx], edgeBuffer[idx]);`,
+                        `ctx.fillText(word[(c + r * <span class="tok-num">2</span>) % word.length], px, py);`
+                    ];
+                } else if (currentShape === 'heart') {
+                    title = 'renderHeart() — Z-buffer';
+                    rawLines = [
+                        `<span class="tok-kw">function</span> <span class="tok-fn">renderHeart</span>(bloom, cosY, sinY, scale) {`,
+                        `  <span class="tok-kw">const</span> s = <span class="tok-num">0.044</span> * (<span class="tok-num">0.45</span> + <span class="tok-num">0.55</span> * bloom);`,
+                        `  <span class="tok-kw">const</span> hx = <span class="tok-num">16</span> * Math.pow(Math.sin(a), <span class="tok-num">3</span>);`,
+                        `  <span class="tok-kw">const</span> hy = -(<span class="tok-num">13</span> * Math.cos(a) - <span class="tok-num">5</span> * Math.cos(<span class="tok-num">2</span>*a) - <span class="tok-num">2</span> * Math.cos(<span class="tok-num">3</span>*a));`,
+                        `  <span class="tok-kw">const</span> pt = { x: hx * cp * s, y: hy * cp * s, z: sp * <span class="tok-num">0.42</span> };`,
+                        `  plotPoint(pt, n, edge, cosY, sinY, cosX, sinX, scale);`,
+                        `}`,
+                        `<span class="tok-kw">const</span> word = <span class="tok-str">"${w}"</span>;`,
+                        `ctx.fillStyle = getShadeColor(shadeBuffer[idx], edgeBuffer[idx]);`,
+                        `ctx.fillText(word[(c + r * <span class="tok-num">2</span>) % word.length], px, py);`
+                    ];
+                } else if (currentShape === 'sphere') {
+                    title = 'renderSphere() — Z-buffer';
+                    rawLines = [
+                        `<span class="tok-kw">function</span> <span class="tok-fn">renderSphere</span>(bloom, cosY, sinY, scale) {`,
+                        `  <span class="tok-kw">const</span> r = <span class="tok-num">0.72</span> * (<span class="tok-num">0.42</span> + <span class="tok-num">0.58</span> * bloom);`,
+                        `  <span class="tok-kw">const</span> nx = st * Math.cos(phi), ny = ct, nz = st * Math.sin(phi);`,
+                        `  plotPoint({ x: nx*r, y: ny*r, z: nz*r }, { x: nx, y: ny, z: nz });`,
+                        `}`,
+                        `<span class="tok-kw">const</span> word = <span class="tok-str">"${w}"</span>;`,
+                        `ctx.fillStyle = getShadeColor(shadeBuffer[idx], edgeBuffer[idx]);`,
+                        `ctx.fillText(word[(c + r * <span class="tok-num">2</span>) % word.length], px, py);`
+                    ];
+                } else {
+                    title = 'renderStar() — Z-buffer';
+                    rawLines = [
+                        `<span class="tok-kw">function</span> <span class="tok-fn">renderStar</span>(bloom, cosY, sinY, scale) {`,
+                        `  <span class="tok-kw">const</span> s = <span class="tok-num">0.85</span> * (<span class="tok-num">0.42</span> + <span class="tok-num">0.58</span> * bloom);`,
+                        `  <span class="tok-kw">const</span> pt = { x: mix(apex.x, bx, ur), y: mix(apex.y, by, ur), z: mix(apex.z, <span class="tok-num">0</span>, ur) };`,
+                        `  plotPoint(pt, n, edge, cosY, sinY, cosX, sinX, scale);`,
+                        `}`,
+                        `<span class="tok-kw">const</span> word = <span class="tok-str">"${w}"</span>;`,
+                        `ctx.fillStyle = getShadeColor(shadeBuffer[idx], edgeBuffer[idx]);`,
+                        `ctx.fillText(word[(c + r * <span class="tok-num">2</span>) % word.length], px, py);`
+                    ];
+                }
+
+                if (codeTitleLabel) codeTitleLabel.textContent = title;
+                codeLinesEl.innerHTML = rawLines.map((ln, idx) =>
+                    `<div class="code-line"><span class="code-ln">${idx + 1}</span><span>${ln}</span></div>`
+                ).join('');
+            }
 
             // ===== GITHUB DEPLOY (ЗАГРУЗКА ФАЙЛА ИЗ АДМИНКИ) =====
             const ghTokenInput = document.getElementById('gh-token');
@@ -395,7 +615,7 @@
 
             async function saveConfigToGitHub() {
                 const token = (ghTokenInput && ghTokenInput.value.trim()) || localStorage.getItem('gh_admin_token') || '';
-                const repo = (ghRepoInput && ghRepoInput.value.trim()) || localStorage.getItem('gh_admin_repo') || 'auccc888/LoveMariaBaxilka';
+                const repo = (ghRepoInput && ghRepoInput.value.trim()) || localStorage.getItem('gh_admin_repo') || '';
                 if (!token || !repo) {
                     setSyncStatus('error', 'Введи GitHub Token в админке');
                     return;
@@ -456,11 +676,48 @@
                 } catch (e) {
                     // config.json may not exist yet
                 }
+                const hasLocal = loadLocalConfig();
+                if (hasLocal) {
+                    setSyncStatus('synced', 'Локальные настройки (только у тебя)');
+                }
+            }
+
+            const LOCAL_CFG_KEY = 'bloom_local_user_cfg';
+
+            function saveLocalConfig() {
+                if (isApplyingRemote) return;
+                try {
+                    localStorage.setItem(LOCAL_CFG_KEY, JSON.stringify({
+                        shape: currentShape,
+                        theme: currentTheme,
+                        word: word,
+                        headerTitle: headerTitle,
+                        rotSpeed: rotSpeed,
+                        userScale: userScale,
+                        autoPlay: autoPlay,
+                        manualTime: manualTime
+                    }));
+                } catch (e) {}
+            }
+
+            function loadLocalConfig() {
+                if (isPreviewNewPlayer) return false;
+                try {
+                    const raw = localStorage.getItem(LOCAL_CFG_KEY);
+                    if (!raw) return false;
+                    const data = JSON.parse(raw);
+                    applyRemoteConfig(data);
+                    return true;
+                } catch (e) {
+                    return false;
+                }
             }
 
             async function saveConfigToCloud(immediate = false) {
-                if (!db || !currentUser || !configDocRef || isApplyingRemote) {
-                    if (immediate && !isApplyingRemote) {
+                if (isApplyingRemote) return;
+                saveLocalConfig();
+                if (!db || !currentUser || !configDocRef) {
+                    if (immediate) {
                         await saveConfigToGitHub();
                     }
                     return;
@@ -692,6 +949,27 @@
 
             // ===== СОСТОЯНИЕ ПРИЛОЖЕНИЯ =====
             const params = new URLSearchParams(window.location.search);
+            const PREVIEW_NEW_KEY = 'bloom_preview_new_player';
+            let isPreviewNewPlayer = sessionStorage.getItem(PREVIEW_NEW_KEY) === '1';
+            const isOwnerMode = (params.get('admin') === '1' || !!localStorage.getItem('gh_admin_token')) && !isPreviewNewPlayer;
+            if (isOwnerMode) {
+                document.querySelectorAll('.owner-only').forEach(el => el.classList.remove('hidden'));
+                const mtl = document.getElementById('modalTitleLabel');
+                if (mtl) mtl.textContent = 'Админ-панель';
+            }
+
+            if (isPreviewNewPlayer) {
+                const exitBtn = document.createElement('button');
+                exitBtn.id = 'exitNewPlayerBtn';
+                exitBtn.type = 'button';
+                exitBtn.textContent = 'Выйти из режима нового игрока';
+                exitBtn.className = 'fixed bottom-[154px] left-4 z-40 px-3 py-1.5 rounded-full text-[11px] bg-zinc-900/90 text-amber-300 border border-amber-500/40 backdrop-blur-sm cursor-pointer hover:bg-zinc-800';
+                exitBtn.addEventListener('click', () => {
+                    sessionStorage.removeItem(PREVIEW_NEW_KEY);
+                    location.reload();
+                });
+                document.body.appendChild(exitBtn);
+            }
             let word = (params.get('word') || 'длятебя').trim().replace(/\s+/g, '') || 'длятебя';
             let headerTitle = (params.get('title') || 'для тебя:').trim() || 'для тебя:';
             let currentShape = FLOWER_CONFIGS[params.get('shape')] || ['heart', 'sphere', 'star'].includes(params.get('shape'))
@@ -736,6 +1014,7 @@
             titleInput.value = headerTitle;
             document.title = headerTitle;
             cursorEl.style.color = THEMES[currentTheme].cursor;
+            buildCodeDisplay(lastCodePhase || 'bloom');
 
             function syncAdminButtons() {
                 shapeBtns.forEach(btn => {
@@ -1007,7 +1286,7 @@
                 isDissolving = true;
                 particles = [];
                 const cx = width * 0.5;
-                const cy = height * 0.54;
+                const cy = height * 0.44;
 
                 for (let i = 0; i < lastGridSnapshot.length; i++) {
                     const cell = lastGridSnapshot[i];
@@ -1049,6 +1328,32 @@
                         simTime = manualTime;
                     }
                     yawAngle += dt * 0.45 * rotSpeed;
+                    if (showCode && codeLinesEl) {
+                        const curPhase = t < HOLD_END ? 'bloom' : 'dissolve';
+                        if (curPhase !== lastCodePhase) {
+                            lastCodePhase = curPhase;
+                            buildCodeDisplay(curPhase);
+                        }
+                        const lineEls = codeLinesEl.children;
+                        const totalLines = lineEls.length;
+                        if (totalLines > 0) {
+                            const progress = curPhase === 'bloom'
+                                ? clamp(t / HOLD_END, 0, 0.999)
+                                : clamp((t - HOLD_END) / (CYCLE_DURATION - HOLD_END), 0, 0.999);
+                            const activeIdx = Math.floor(progress * totalLines);
+                            for (let i = 0; i < totalLines; i++) {
+                                if (i === activeIdx) {
+                                    lineEls[i].classList.add('active-line');
+                                } else {
+                                    lineEls[i].classList.remove('active-line');
+                                }
+                            }
+                            const maxScroll = Math.max(0, codeLinesEl.scrollHeight - 92);
+                            const activeTop = lineEls[activeIdx].offsetTop;
+                            const targetScroll = clamp(activeTop - 42, 0, maxScroll);
+                            codeLinesEl.style.transform = `translateY(-${targetScroll.toFixed(1)}px)`;
+                        }
+                    }
 
                     ctx.fillStyle = '#000000';
                     ctx.fillRect(0, 0, width, height);
@@ -1081,7 +1386,7 @@
                         const scale = minSide * baseScaleFactor * userScale * (1 + breath * 0.028);
                         const fov = 3.8;
                         const cx = width * 0.5;
-                        const cy = height * 0.54;
+                        const cy = height * 0.44;
 
                         if (flowerCfg) {
                             renderFlower(flowerCfg, rawBloom, cosY, sinY, cosX, sinX, scale, fov, cx, cy);
@@ -1126,7 +1431,7 @@
                                 const scale = minSide * baseScaleFactor * userScale;
                                 const fov = 3.8;
                                 const cx = width * 0.5;
-                                const cy = height * 0.54;
+                                const cy = height * 0.44;
                                 if (flowerCfg) {
                                     renderFlower(flowerCfg, 1.0, cosY, sinY, cosX, sinX, scale, fov, cx, cy);
                                 } else if (currentShape === 'heart') {
@@ -1175,6 +1480,11 @@
 
             // ===== ЛОГИКА АДМИН-ПАНЕЛИ =====
             function openAdmin() {
+                if ((params.get('admin') === '1' || !!localStorage.getItem('gh_admin_token')) && !isPreviewNewPlayer) {
+                    document.querySelectorAll('.owner-only').forEach(el => el.classList.remove('hidden'));
+                    const mtl = document.getElementById('modalTitleLabel');
+                    if (mtl) mtl.textContent = 'Админ-панель';
+                }
                 wordInput.value = word;
                 titleInput.value = headerTitle;
                 speedSlider.value = rotSpeed;
@@ -1208,6 +1518,7 @@
             shapeBtns.forEach(btn => {
                 btn.addEventListener('click', () => {
                     currentShape = btn.dataset.shape;
+                    buildCodeDisplay(lastCodePhase || 'bloom');
                     syncAdminButtons();
                     restartAnimation();
                     saveConfigToCloud(true);
@@ -1225,6 +1536,7 @@
 
             wordInput.addEventListener('input', () => {
                 word = wordInput.value.trim().replace(/\s+/g, '') || 'длятебя';
+                buildCodeDisplay(lastCodePhase || 'bloom');
                 saveConfigToCloud(false);
             });
 
@@ -1232,6 +1544,7 @@
                 headerTitle = titleInput.value.trim() || 'для тебя:';
                 headerTextEl.textContent = headerTitle;
                 document.title = headerTitle;
+                buildCodeDisplay(lastCodePhase || 'bloom');
                 saveConfigToCloud(false);
             });
 
@@ -1269,6 +1582,22 @@
                 saveConfigToCloud(true);
             });
 
+            const newPlayerModeBtn = document.getElementById('newPlayerModeBtn');
+            if (newPlayerModeBtn) {
+                newPlayerModeBtn.addEventListener('click', () => {
+                    sessionStorage.setItem(PREVIEW_NEW_KEY, '1');
+                    location.reload();
+                });
+            }
+
+            const resetLocalBtn = document.getElementById('resetLocalBtn');
+            if (resetLocalBtn) {
+                resetLocalBtn.addEventListener('click', () => {
+                    localStorage.removeItem(LOCAL_CFG_KEY);
+                    location.reload();
+                });
+            }
+
             restartBtn.addEventListener('click', () => {
                 autoPlay = true;
                 autoPlayToggle.checked = true;
@@ -1276,6 +1605,13 @@
                 saveConfigToCloud(true);
                 closeAdmin();
             });
+
+            if (showCodeToggle) {
+                showCodeToggle.addEventListener('change', () => {
+                    showCode = showCodeToggle.checked;
+                    if (codeWindow) codeWindow.classList.toggle('code-hidden', !showCode);
+                });
+            }
 
             hideGearBtn.addEventListener('click', () => {
                 gearBtn.classList.add('hidden-for-record');

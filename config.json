@@ -1,11 +1,11 @@
 {
   "shape": "heart",
-  "theme": "neonPink",
+  "theme": "redRose",
   "word": "длятебя",
   "headerTitle": "для тебя:",
   "rotSpeed": 2.1,
   "userScale": 1,
   "autoPlay": true,
   "manualTime": 0,
-  "updatedAt": 1798622257784
+  "updatedAt": 1798622266687
 }
